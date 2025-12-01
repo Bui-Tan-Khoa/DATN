@@ -1,0 +1,213 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Đăng nhập hệ thống</title>
+
+<style>
+    body {
+        margin: 0;
+        font-family: "Segoe UI", Arial, sans-serif;
+        background: #eef5ff;
+        display: flex;
+        justify-content: center;
+        align-items: center;
+        height: 100vh;
+    }
+
+    .login-container {
+        background: #ffffff;
+        width: 350px;
+        padding: 32px 28px;
+        border-radius: 14px;
+        box-shadow: 0 8px 28px rgba(0,0,0,0.12);
+        text-align: center;
+        animation: fadeIn 0.4s ease;
+    }
+
+    @keyframes fadeIn {
+        from { opacity: 0; transform: translateY(10px); }
+        to   { opacity: 1; transform: translateY(0); }
+    }
+
+    h2 {
+        margin-bottom: 20px;
+        color: #1c2a40;
+        font-weight: 600;
+    }
+
+    .input-group {
+        position: relative;
+        width: 90%;
+        margin-bottom: 12px;
+    }
+
+    .input-group svg {
+        position: absolute;
+        left: 11px;
+        top: 50%;
+        transform: translateY(-50%);
+        width: 18px;       
+        height: 18px;
+        opacity: 0.55;
+    }
+
+    .input-group input {
+        width: 100%;
+        padding: 8px 10px 8px 38px;  
+        border-radius: 8px;
+        border: 1px solid #cdd8e6;
+        font-size: 14px;             /* font nhỏ lại */
+        transition: 0.2s;
+    }
+
+
+    .input-group input:focus {
+        border-color: #4da3ff;
+        outline: none;
+        box-shadow: 0 0 0 3px rgba(77,163,255,0.25);
+    }
+
+    .login-btn {
+        width: 100%;
+        padding: 12px;
+        background: #4da3ff;
+        color: white;
+        border: none;
+        border-radius: 8px;
+        font-size: 16px;
+        font-weight: bold;
+        cursor: pointer;
+        transition: 0.25s;
+        margin-top: 8px;
+    }
+
+    .login-btn:hover {
+        background: #1c8cff;
+    }
+
+    .links {
+        margin-top: 14px;
+        font-size: 14px;
+    }
+
+    .links a {
+        color: #4da3ff;
+        text-decoration: none;
+        margin: 0 6px;
+    }
+
+    .links a:hover {
+        text-decoration: underline;
+    }
+
+    #message {
+        margin-top: 10px;
+        color: red;
+        font-size: 14px;
+        min-height: 18px;
+    }
+
+    .logo {
+        width: 80px;
+        margin-bottom: 10px;
+    }
+</style>
+
+</head>
+<body>
+
+<div class="login-container">
+
+    <h2>Đăng nhập</h2>
+    <!-- USERNAME -->
+    <div class="input-group">
+        <!-- ICON USER -->
+        <svg fill="#000000" viewBox="0 0 24 24">
+            <path d="M12 2a7 7 0 017 7c0 3.866-3.134 7-7 7s-7-3.134-7-7a7 7 0 017-7zm0 16c4.337 0 13 2.168 13 6.5V26H-1v-1.5C-1 20.168 7.663 18 12 18z"/>
+        </svg>
+
+        <input type="text" id="username" placeholder="Tên người dùng hoặc Email">
+    </div>
+
+    <!-- PASSWORD -->
+    <div class="input-group">
+        <!-- ICON LOCK -->
+        <svg fill="#000000" viewBox="0 0 24 24">
+            <path d="M17 8V7a5 5 0 00-10 0v1H5v14h14V8h-2zm-8-1a3 3 0 016 0v1H9V7zm3 6a2 2 0 110 4 2 2 0 010-4z"/>
+        </svg>
+
+        <input type="password" id="password" placeholder="Mật khẩu">
+    </div>
+
+    <button class="login-btn" id="loginBtn">Đăng nhập</button>
+
+    <div id="message"></div>
+
+    <div class="links">
+        <a href="#">Quên mật khẩu?</a> | 
+        <a href="#">Đăng ký</a>
+    </div>
+</div>
+
+<script type="module">
+    import { initializeApp } from "https://www.gstatic.com/firebasejs/11.0.1/firebase-app.js";
+    import { getDatabase, ref, get } from "https://www.gstatic.com/firebasejs/11.0.1/firebase-database.js";
+
+    // === FIREBASE CONFIG LẤY TỪ a.html ===
+    const firebaseConfig = {
+      apiKey: "AIzaSyCjFNnO_L7R-Pmx-hL4sKhcQJosW0n0Q84",
+      authDomain: "datn-b3484.firebaseapp.com",
+      databaseURL: "https://datn-b3484-default-rtdb.firebaseio.com",
+      projectId: "datn-b3484",
+      storageBucket: "datn-b3484.firebasestorage.app",
+      messagingSenderId: "179948621063",
+      appId: "1:179948621063:web:ba982a7df5d5dfef0a49a2",
+      measurementId: "G-WSM44SQTGB"
+    };
+
+    const app = initializeApp(firebaseConfig);
+    const db  = getDatabase(app);
+
+    const loginBtn = document.getElementById("loginBtn");
+    const msg      = document.getElementById("message");
+
+    // XỬ LÝ ĐĂNG NHẬP
+    loginBtn.addEventListener("click", async () => {
+        const username = document.getElementById("username").value.trim();
+        const password = document.getElementById("password").value.trim();
+
+        if (!username || !password) {
+            msg.textContent = "Vui lòng nhập đầy đủ!";
+            return;
+        }
+
+        try {
+            const userRef = ref(db, "Users/" + username);
+            const snapshot = await get(userRef);
+
+            if (!snapshot.exists()) {
+                msg.textContent = "Tài khoản không tồn tại!";
+                return;
+            }
+
+            const userData = snapshot.val();
+
+            if (password !== userData.password) {
+                msg.textContent = "Mật khẩu không đúng!";
+                return;
+            }
+            localStorage.setItem("loggedInUser", username);
+
+            window.location.href = "a.html";
+
+        } catch (err) {
+            console.error(err);
+            msg.textContent = "Lỗi kết nối Firebase!";
+        }
+    });
+</script>
+
+</body>
+</html>

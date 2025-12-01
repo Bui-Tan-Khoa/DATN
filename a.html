@@ -1,0 +1,288 @@
+<!doctype html>
+<html lang="vi">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width,initial-scale=1" />
+  <title>Giám sát Nhịp Tim & SpO₂ (Firebase)</title>
+  <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+  <script src="https://cdn.sheetjs.com/xlsx-latest/package/dist/xlsx.full.min.js"></script>
+  <style>
+    :root { font-family: system-ui, -apple-system, 'Segoe UI', Roboto, Arial; }
+    body { margin: 0; background: #f6f7fb; color: #111; }
+    .container { max-width: 1100px; margin: 28px auto; padding: 20px; }
+    header { text-align: center; margin-bottom: 20px; }
+    .layout { display: flex; gap: 18px; margin-top: 18px; }
+    .card { background: #fff; border-radius: 12px; box-shadow: 0 6px 18px rgba(20,24,40,0.06); padding: 14px; flex: 1; }
+    .card.right { width: 320px; flex: 0 0 320px; }
+    canvas { width: 100% !important; height: 260px !important; }
+    .table-wrap { margin-top: 16px; max-height: 220px; overflow: auto; background: #fff; border-radius: 10px; padding: 8px; }
+    table { width: 100%; border-collapse: collapse; }
+    th, td { padding: 6px 8px; border-bottom: 1px solid #f0f0f2; font-size: 13px; text-align: left; }
+    .stat { font-size: 28px; font-weight: 700; margin: 6px 0; }
+    .small { font-size: 13px; color: #666; }
+    .node-buttons { text-align: center; margin-top: 10px; }
+    .node-buttons button {
+      padding: 8px 14px; margin: 4px; border: 0; border-radius: 8px; cursor: pointer;
+      background: #3466ff; color: #fff; font-weight: 600;
+    }
+    .node-buttons button.active { background: #1e40af; }
+    .export-section {
+      margin-top: 14px;
+      display: flex;
+      flex-wrap: wrap;
+      gap: 8px;
+      align-items: center;
+      justify-content: center;
+    }
+    input[type="datetime-local"], input[type="text"] {
+      padding: 6px;
+      border-radius: 6px;
+      border: 1px solid #ccc;
+    }
+    #exportBtn {
+      padding: 8px 12px;
+      border: none;
+      border-radius: 8px;
+      background: #2e7d32;
+      color: #fff;
+      cursor: pointer;
+      font-weight: 600;
+    }
+  </style>
+</head>
+<body>
+  <div class="container">
+    <header>
+      <img src="logo.png" alt="Logo trường" style="height:100px;width:950px;margin-top:-40px;border-radius:10px;">
+    </header>
+    <div style="font-size:22px;text-align:center;font-weight:bold;margin:10px;">
+      Tên đề tài: Thiết kế hệ thống theo dõi sức khỏe bệnh nhân từ xa
+        </div>
+    <div style="
+      position: fixed;
+      bottom: 10px;
+      right: 10px;
+      font-size: 18px;
+      color: #444;
+      font-weight: bold;
+      background: rgba(255, 255, 255, 0.8);
+      padding: 5px 10px;
+      border-radius: 6px;
+      box-shadow: 0 0 5px rgba(0,0,0,0.2);
+      z-index: 9999;">
+      Sinh viên: Bùi Tân Khoa - MSV: DT050117
+    </div>
+
+    <!-- Nút chọn node -->
+    <div class="node-buttons">
+      <button id="node1Btn" class="active">Node 1</button>
+      <button id="node2Btn">Node 2</button>
+    </div>
+
+    <div class="layout">
+      <div class="card left">
+        <div style="display:flex;justify-content:space-between;align-items:center">
+          <div>
+            <strong>Nhịp tim (BPM)</strong>
+            <div class="small">Dữ liệu theo thời gian</div>
+          </div>
+          <div style="text-align:right">
+            <div class="stat" id="hr-now">--</div>
+            <div class="small">Giây gần nhất</div>
+          </div>
+        </div>
+        <canvas id="hrChart"></canvas>
+
+        <div class="table-wrap">
+          <table id="dataTable">
+            <thead><tr><th>Thời gian</th><th>Nhịp tim (BPM)</th><th>SpO₂ (%)</th></tr></thead>
+            <tbody></tbody>
+          </table>
+        </div>
+
+        <!-- Xuất Excel -->
+        <div class="export-section">
+          <input type="text" id="patientName" placeholder="Tên bệnh nhân..." />
+          <label>Từ:</label>
+          <input type="datetime-local" id="startTime">
+          <label>Đến:</label>
+          <input type="datetime-local" id="endTime">
+          <button id="exportBtn">Xuất Excel</button>
+        </div>
+      </div>
+
+      <div class="card right">
+        <div style="display:flex;justify-content:space-between;align-items:center">
+          <div>
+            <strong>SpO₂</strong>
+            <div class="small">Nồng độ oxy trong máu</div>
+          </div>
+          <div style="text-align:right">
+            <div class="stat" id="spo2-now">--</div>
+            <div class="small">Giây gần nhất</div>
+          </div>
+        </div>
+
+        <canvas id="spo2Chart" style="height:220px"></canvas>
+
+        <div style="margin-top:12px">
+          <div class="small">Thông tin nhanh</div>
+          <ul style="padding-left:16px">
+            <li>SpO₂ ≥ 95%: Bình thường</li>
+            <li>SpO₂ 90–94%: Giảm nhẹ</li>
+            <li>SpO₂ &lt; 90%: Cần chú ý</li>
+          </ul>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- CHART & LOGIC -->
+  <script>
+      // === KIỂM TRA ĐĂNG NHẬP ===
+// Kiểm tra đăng nhập
+if (!localStorage.getItem("loggedInUser")) {
+    window.location.href = "login.html";
+} else {
+    // Xóa session ngay sau khi vào => load lại sẽ buộc đăng nhập lại
+    localStorage.removeItem("loggedInUser");
+}
+    const dataStore = { Node_1: [], Node_2: [] };
+    let currentNode = "Node_1";
+
+    const hrCtx = document.getElementById('hrChart').getContext('2d');
+    const spoCtx = document.getElementById('spo2Chart').getContext('2d');
+
+    window.hrChart = new Chart(hrCtx, {
+      type: 'line',
+      data: { labels: [], datasets: [{ label: 'BPM', data: [], tension: 0.32, fill: true, backgroundColor: 'rgba(52,102,255,0.08)', borderColor: 'rgba(52,102,255,0.95)', pointRadius: 1 }] },
+      options: { animation: false, scales: { y: { min: 40, max: 140 } } }
+    });
+
+    window.spoChart = new Chart(spoCtx, {
+      type: 'line',
+      data: { labels: [], datasets: [{ label: 'SpO₂ %', data: [], tension: 0.32, fill: true, backgroundColor: 'rgba(46,204,113,0.06)', borderColor: 'rgba(46,204,113,0.9)', pointRadius: 1 }] },
+      options: { animation: false, scales: { y: { min: 80, max: 100 } } }
+    });
+
+    function refreshDisplay(node) {
+      const data = dataStore[node];
+      if (!data.length) return;
+
+      data.sort((a, b) => a.t - b.t);
+      hrChart.data.labels = data.map(r => r.t.toLocaleTimeString());
+      hrChart.data.datasets[0].data = data.map(r => r.hr);
+      spoChart.data.labels = data.map(r => r.t.toLocaleTimeString());
+      spoChart.data.datasets[0].data = data.map(r => r.spo2);
+      hrChart.update('none'); spoChart.update('none');
+
+      const last = data[data.length - 1];
+      document.getElementById('hr-now').textContent = last.hr + ' BPM';
+      document.getElementById('spo2-now').textContent = last.spo2 + ' %';
+
+      const tbody = document.querySelector('#dataTable tbody');
+      tbody.innerHTML = '';
+      data.slice(-20).reverse().forEach(r => {
+        const tr = document.createElement('tr');
+        tr.innerHTML = `<td>${r.t.toLocaleString()}</td><td>${r.hr}</td><td>${r.spo2}</td>`;
+        tbody.appendChild(tr);
+      });
+    }
+
+    // === XUẤT FILE EXCEL ===
+    document.getElementById('exportBtn').addEventListener('click', () => {
+      const name = document.getElementById('patientName').value.trim();
+      const startVal = document.getElementById('startTime').value;
+      const endVal = document.getElementById('endTime').value;
+
+      if (!name) return alert("Vui lòng nhập tên bệnh nhân!");
+      if (!startVal || !endVal) return alert("Vui lòng chọn khoảng thời gian!");
+      
+      const start = new Date(startVal);
+      const end = new Date(endVal);
+      if (end < start) return alert("Thời gian kết thúc phải sau thời gian bắt đầu!");
+
+      const data = dataStore[currentNode].filter(r => r.t >= start && r.t <= end);
+      if (data.length === 0) return alert("Không có dữ liệu trong khoảng thời gian đã chọn.");
+
+      // Thống kê trung bình
+      const avgHR = (data.reduce((sum, r) => sum + r.hr, 0) / data.length).toFixed(1);
+      const avgSpO2 = (data.reduce((sum, r) => sum + r.spo2, 0) / data.length).toFixed(1);
+
+      // Chuẩn bị dữ liệu xuất
+      const wsData = [
+        [`BÁO CÁO SỨC KHỎE BỆNH NHÂN: ${name}`],
+        [`Node: ${currentNode} | Thời gian: ${start.toLocaleString()} → ${end.toLocaleString()}`],
+        [],
+        ["Thời gian", "Nhịp tim (BPM)", "SpO₂ (%)"],
+      ];
+      data.forEach(r => wsData.push([r.t.toLocaleString(), r.hr, r.spo2]));
+      wsData.push([]);
+      wsData.push([`Trung bình:`, `${avgHR} BPM`, `${avgSpO2} %`]);
+
+      const ws = XLSX.utils.aoa_to_sheet(wsData);
+      const wb = XLSX.utils.book_new();
+      XLSX.utils.book_append_sheet(wb, ws, "Dữ liệu");
+
+      const fileName = `${name.replace(/\s+/g, "_")}_${currentNode}_${new Date().toISOString().slice(0,10)}.xlsx`;
+      XLSX.writeFile(wb, fileName);
+    });
+  </script>
+
+  <!-- FIREBASE -->
+  <script type="module">
+    import { initializeApp } from "https://www.gstatic.com/firebasejs/11.0.1/firebase-app.js";
+    import { getDatabase, ref, onValue } from "https://www.gstatic.com/firebasejs/11.0.1/firebase-database.js";
+
+const firebaseConfig = {
+  apiKey: "AIzaSyCjFNnO_L7R-Pmx-hL4sKhcQJosW0n0Q84",
+  authDomain: "datn-b3484.firebaseapp.com",
+  databaseURL: "https://datn-b3484-default-rtdb.firebaseio.com",
+  projectId: "datn-b3484",
+  storageBucket: "datn-b3484.firebasestorage.app",
+  messagingSenderId: "179948621063",
+  appId: "1:179948621063:web:ba982a7df5d5dfef0a49a2",
+  measurementId: "G-WSM44SQTGB"
+};
+
+    const app = initializeApp(firebaseConfig);
+    const db = getDatabase(app);
+
+    function listenNode(nodeName) {
+      const nodeRef = ref(db, `LoRaData/${nodeName}`);
+      onValue(nodeRef, (snapshot) => {
+        const data = snapshot.val();
+        if (!data) return;
+
+        dataStore[nodeName] = [];
+        Object.entries(data).forEach(([timeKey, values]) => {
+          const hr = values.HeartRate;
+          const spo2 = values.SpO2;
+          const dateObj = new Date();
+          const t = timeKey.replace(/_/g, " ");
+          const parts = t.split(" ");
+          if (parts.length >= 2) {
+            const d = parts[0].split("-");
+            const h = parts[1].split("-");
+            dateObj.setFullYear(+d[0], +d[1] - 1, +d[2]);
+            dateObj.setHours(+h[0], +h[1], +h[2] || 0);
+          }
+          dataStore[nodeName].push({ t: dateObj, hr, spo2 });
+        });
+
+        if (nodeName === currentNode) refreshDisplay(currentNode);
+      });
+    }
+
+    // Lắng nghe cả hai node
+    listenNode("Node_1");
+    listenNode("Node_2");
+
+    // Nút chọn node
+    const n1 = document.getElementById('node1Btn');
+    const n2 = document.getElementById('node2Btn');
+    n1.addEventListener('click', () => { currentNode = "Node_1"; n1.classList.add('active'); n2.classList.remove('active'); refreshDisplay("Node_1"); });
+    n2.addEventListener('click', () => { currentNode = "Node_2"; n2.classList.add('active'); n1.classList.remove('active'); refreshDisplay("Node_2"); });
+  </script>
+</body>
+</html>
